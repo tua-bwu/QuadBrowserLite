@@ -81,6 +81,31 @@ public partial class MainWindow
         finally { deferral.Complete(); }
     }
 
+    // 強制復旧時、対象パネルの子ウィンドウを前面に出してから最前面で確認する
+    private bool ConfirmCloseChildWindowsForPane(string slot)
+    {
+        var targets = _childWindows
+            .Where(window => _childWindowSlots.TryGetValue(window, out var ownerSlot) && ownerSlot == slot)
+            .ToList();
+        if (targets.Count == 0) return true;
+
+        foreach (var childWindow in targets)
+        {
+            if (childWindow.WindowState == WindowState.Minimized)
+                SystemCommands.RestoreWindow(childWindow);
+            childWindow.Activate();
+        }
+
+        int result = NativeMessageBox(
+            new WindowInteropHelper(targets[^1]).Handle,
+            $"この画面から開いた別ウィンドウが {targets.Count} 個あります。\\n"
+            + "強制復旧を実行すると、これらの別ウィンドウは閉じられます。\\n"
+            + "実行しますか？",
+            "QuadBrowserLite",
+            MbYesNo | MbIconQuestion | MbDefButton2 | MbTopMost);
+        return result == IdYes;
+    }
+
     private void OnClosing(object? sender, CancelEventArgs e)
     {
         if (_isConfirmingClose)
