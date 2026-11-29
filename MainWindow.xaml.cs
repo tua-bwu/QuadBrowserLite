@@ -86,7 +86,7 @@ public partial class MainWindow : Window
 
     private async Task InitPrivateWebViewAsync(WebView2 webView, string initialUrl, string slot)
     {
-        // 初回だけフォルダを作成し、強制復旧時は同じフォルダを再利用する
+        // 強制復旧でも通常は同じフォルダを使う(InPrivate の Cookie などは引き継がれない)
         if (!_userDataDirsBySlot.TryGetValue(slot, out var userDataDir))
         {
             userDataDir = PrivateDataCleaner.NewDirectoryPath();
@@ -142,7 +142,7 @@ public partial class MainWindow : Window
         }
     }
 
-    // Ctrl+更新で、対象パネルだけを同じユーザーデータフォルダで再生成する
+    // Ctrl+更新で、対象パネルの WebView2 だけを再生成する
     private async Task ForceRecoverPaneAsync(string slot)
     {
         if (!_recoveringSlots.Add(slot)) return;
@@ -151,7 +151,7 @@ public partial class MainWindow : Window
             if (!_viewsBySlot.TryGetValue(slot, out var oldView))
                 throw new InvalidOperationException("対象パネルが見つかりません。");
 
-            if (!ConfirmCloseChildWindowsForPane(slot)) return;
+            if (!ConfirmCloseChildWindowsForPane(slot) || _isClosed) return;
 
             string restoreUrl = GetCurrentPaneUrl(oldView, slot);
             int? browserProcessId = GetBrowserProcessId(oldView);
@@ -164,7 +164,11 @@ public partial class MainWindow : Window
                 .ToHashSet();
 
             CloseChildWindowsForPane(slot);
-            if (oldView.CoreWebView2 is CoreWebView2 oldCore) _slotsByCore.Remove(oldCore);
+            try
+            {
+                if (oldView.CoreWebView2 is CoreWebView2 oldCore) _slotsByCore.Remove(oldCore);
+            }
+            catch { /* 異常終了していても再生成を続ける */ }
 
             int row = Grid.GetRow(oldView);
             int column = Grid.GetColumn(oldView);
@@ -177,7 +181,17 @@ public partial class MainWindow : Window
             oldView.Dispose();
             _viewsBySlot.Remove(slot);
 
-            await StopBrowserProcessAsync(browserProcessId, otherPaneProcessIds);
+            // 終了できなくても画面は作り直す。その場合は新しいフォルダを使う
+            string? stopError = null;
+            try { await StopBrowserProcessAsync(browserProcessId, otherPaneProcessIds); }
+            catch (Exception ex)
+            {
+                stopError = ex.Message;
+                _userDataDirsBySlot.Remove(slot);
+            }
+
+            // 待っている間に本体が閉じられた場合は何もしない
+            if (_isClosed) return;
 
             var newView = new WebView2
             {
@@ -192,9 +206,17 @@ public partial class MainWindow : Window
             MainGrid.Children.Add(newView);
             _viewsBySlot[slot] = newView;
             await InitPrivateWebViewAsync(newView, restoreUrl, slot);
+
+            if (stopError != null && !_isClosed)
+            {
+                MessageBox.Show(this,
+                    $"{slot}は作り直しましたが、古いブラウザを終了できませんでした:\n{stopError}",
+                    "QuadBrowserLite", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
         }
         catch (Exception ex)
         {
+            if (_isClosed) return;
             MessageBox.Show(this,
                 $"{slot}の強制復旧に失敗しました:\n{ex.Message}\n\n他の画面はそのまま使用できます。",
                 "QuadBrowserLite", MessageBoxButton.OK, MessageBoxImage.Error);

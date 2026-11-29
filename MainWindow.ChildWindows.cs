@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
@@ -19,7 +20,7 @@ public partial class MainWindow
 
     private readonly List<Window> _childWindows = new();
     private readonly Dictionary<Window, string> _childWindowSlots = new();
-    private bool _isConfirmingClose;
+    private bool _isConfirming;
 
     [DllImport("user32.dll", EntryPoint = "MessageBoxW", CharSet = CharSet.Unicode)]
     private static extern int NativeMessageBox(IntPtr hWnd, string lpText, string lpCaption, uint uType);
@@ -81,7 +82,7 @@ public partial class MainWindow
         finally { deferral.Complete(); }
     }
 
-    // 強制復旧時、対象パネルの子ウィンドウを前面に出してから最前面で確認する
+    // 強制復旧時、対象パネルの子ウィンドウがあれば確認する
     private bool ConfirmCloseChildWindowsForPane(string slot)
     {
         var targets = _childWindows
@@ -89,6 +90,16 @@ public partial class MainWindow
             .ToList();
         if (targets.Count == 0) return true;
 
+        return ConfirmOnTop(
+            targets,
+            $"この画面から開いた別ウィンドウが {targets.Count} 個あります。\n"
+            + "強制復旧を実行すると、これらの別ウィンドウは閉じられます。\n"
+            + "実行しますか？");
+    }
+
+    // 対象の子ウィンドウを通常のアクティブ化で前に出し、確認ダイアログだけを最前面に表示する
+    private bool ConfirmOnTop(IReadOnlyList<Window> targets, string message)
+    {
         foreach (var childWindow in targets)
         {
             if (childWindow.WindowState == WindowState.Minimized)
@@ -96,42 +107,34 @@ public partial class MainWindow
             childWindow.Activate();
         }
 
-        int result = NativeMessageBox(
-            new WindowInteropHelper(targets[^1]).Handle,
-            $"この画面から開いた別ウィンドウが {targets.Count} 個あります。\\n"
-            + "強制復旧を実行すると、これらの別ウィンドウは閉じられます。\\n"
-            + "実行しますか？",
-            "QuadBrowserLite",
-            MbYesNo | MbIconQuestion | MbDefButton2 | MbTopMost);
-        return result == IdYes;
+        // 表示中は、本体を閉じる操作とメニュー操作を受け付けない
+        _isConfirming = true;
+        try
+        {
+            return NativeMessageBox(
+                new WindowInteropHelper(targets[^1]).Handle,
+                message,
+                "QuadBrowserLite",
+                MbYesNo | MbIconQuestion | MbDefButton2 | MbTopMost) == IdYes;
+        }
+        finally { _isConfirming = false; }
     }
 
     private void OnClosing(object? sender, CancelEventArgs e)
     {
-        if (_isConfirmingClose)
+        if (_isConfirming)
         {
             e.Cancel = true;
             return;
         }
         if (_childWindows.Count == 0) return;
 
-        foreach (var childWindow in _childWindows)
-        {
-            if (childWindow.WindowState == WindowState.Minimized)
-                SystemCommands.RestoreWindow(childWindow);
-            childWindow.Activate();
-        }
-
-        _isConfirmingClose = true;
-        int result = NativeMessageBox(
-            new WindowInteropHelper(_childWindows[^1]).Handle,
+        bool confirmed = ConfirmOnTop(
+            _childWindows.ToList(),
             $"別ウィンドウが {_childWindows.Count} 個開いています。\n"
             + "メインウィンドウを閉じると、別ウィンドウもすべて閉じます。\n"
-            + "よろしいですか？",
-            "QuadBrowserLite",
-            MbYesNo | MbIconQuestion | MbDefButton2 | MbTopMost);
-        _isConfirmingClose = false;
-        if (result != IdYes)
+            + "よろしいですか？");
+        if (!confirmed)
         {
             e.Cancel = true;
             return;

@@ -99,7 +99,7 @@ public partial class MainWindow
         bool isReload = command >= SysMenuReloadBaseId && reloadIndex < PaneSlots.All.Length;
         if (!isReload && command != SysMenuSettingsId) return IntPtr.Zero;
         handled = true;
-        if (_isInitializing || _isConfirmingClose) return IntPtr.Zero;
+        if (_isInitializing || _isConfirming) return IntPtr.Zero;
 
         if (isReload)
         {
