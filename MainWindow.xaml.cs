@@ -151,6 +151,8 @@ public partial class MainWindow : Window
             if (!_viewsBySlot.TryGetValue(slot, out var oldView))
                 throw new InvalidOperationException("対象パネルが見つかりません。");
 
+            if (!ConfirmCloseChildWindowsForPane(slot)) return;
+
             string restoreUrl = GetCurrentPaneUrl(oldView, slot);
             int? browserProcessId = GetBrowserProcessId(oldView);
             // 同じプロセスIDを他パネルが使用している場合は、絶対に終了させない
