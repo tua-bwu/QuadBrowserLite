@@ -11,7 +11,6 @@ namespace QuadBrowserLite;
 
 public partial class MainWindow
 {
-    // 別ウィンドウの作成と、本体を閉じるときの確認
     private const uint MbYesNo = 0x00000004;
     private const uint MbIconQuestion = 0x00000020;
     private const uint MbDefButton2 = 0x00000100;
@@ -19,17 +18,16 @@ public partial class MainWindow
     private const int IdYes = 6;
 
     private readonly List<Window> _childWindows = new();
+    private readonly Dictionary<Window, string> _childWindowSlots = new();
     private bool _isConfirmingClose;
 
-    // WPF の MessageBox では「ダイアログだけ最前面」を指定できないため Win32 を直接呼ぶ
     [DllImport("user32.dll", EntryPoint = "MessageBoxW", CharSet = CharSet.Unicode)]
     private static extern int NativeMessageBox(IntPtr hWnd, string lpText, string lpCaption, uint uType);
 
-    private async void OnNewWindowRequested(
-        object? sender,
-        CoreWebView2NewWindowRequestedEventArgs e)
+    private async void OnNewWindowRequested(object? sender, CoreWebView2NewWindowRequestedEventArgs e)
     {
-        if (sender is not CoreWebView2 sourceCore)
+        if (sender is not CoreWebView2 sourceCore ||
+            !_slotsByCore.TryGetValue(sourceCore, out var ownerSlot))
         {
             e.Handled = true;
             return;
@@ -39,82 +37,66 @@ public partial class MainWindow
         var childView = new WebView2();
         var childWindow = new Window
         {
-            Title = "QuadBrowserLite - 別ウィンドウ",
+            Title = $"QuadBrowserLite - 別ウィンドウ（{ownerSlot}）",
             Width = 1000,
             Height = 700,
-            Content = childView,
-            //Owner = this
+            Content = childView
         };
 
         childWindow.Closed += (_, _) =>
         {
             _childWindows.Remove(childWindow);
+            _childWindowSlots.Remove(childWindow);
+            try
+            {
+                if (childView.CoreWebView2 is CoreWebView2 childCore) _slotsByCore.Remove(childCore);
+            }
+            catch { /* WebView2異常終了時は無視 */ }
             childView.Dispose();
         };
 
         _childWindows.Add(childWindow);
-
+        _childWindowSlots[childWindow] = ownerSlot;
         try
         {
-            // 先に別ウィンドウを表示してからWebView2を初期化する
             childWindow.Show();
-
-            // 元のWebView2と同じ環境を使用する
             await childView.EnsureCoreWebView2Async(
                 sourceCore.Environment,
                 CreatePrivateOptions(sourceCore.Environment));
-
-            childView.CoreWebView2.NewWindowRequested += OnNewWindowRequested;
-            childView.CoreWebView2.Settings.AreBrowserAcceleratorKeysEnabled = true;
-            childView.CoreWebView2.Settings.IsStatusBarEnabled = false;
-
-            e.NewWindow = childView.CoreWebView2;
+            var childCore = childView.CoreWebView2;
+            _slotsByCore[childCore] = ownerSlot;
+            childCore.NewWindowRequested += OnNewWindowRequested;
+            childCore.Settings.AreBrowserAcceleratorKeysEnabled = true;
+            childCore.Settings.IsStatusBarEnabled = false;
+            e.NewWindow = childCore;
             e.Handled = true;
         }
         catch (Exception ex)
         {
             childWindow.Close();
             e.Handled = true;
-
-            MessageBox.Show(
-                this,
-                $"別ウィンドウを開けませんでした:\n{ex.Message}",
-                "QuadBrowserLite",
-                MessageBoxButton.OK,
-                MessageBoxImage.Error);
+            MessageBox.Show(this, $"別ウィンドウを開けませんでした:\n{ex.Message}",
+                "QuadBrowserLite", MessageBoxButton.OK, MessageBoxImage.Error);
         }
-        finally
-        {
-            deferral.Complete();
-        }
+        finally { deferral.Complete(); }
     }
 
     private void OnClosing(object? sender, CancelEventArgs e)
     {
-        // 確認ダイアログの表示中に閉じる操作が重なっても、ダイアログは増やさない
         if (_isConfirmingClose)
         {
             e.Cancel = true;
             return;
         }
+        if (_childWindows.Count == 0) return;
 
-        if (_childWindows.Count == 0)
-        {
-            return;
-        }
-
-        // 子ウィンドウを通常のアクティブ化で前に出す（最小化されていれば元に戻す）
         foreach (var childWindow in _childWindows)
         {
             if (childWindow.WindowState == WindowState.Minimized)
-            {
                 SystemCommands.RestoreWindow(childWindow);
-            }
-
             childWindow.Activate();
         }
 
-        // 確認ダイアログだけを最前面に表示する
         _isConfirmingClose = true;
         int result = NativeMessageBox(
             new WindowInteropHelper(_childWindows[^1]).Handle,
@@ -124,16 +106,11 @@ public partial class MainWindow
             "QuadBrowserLite",
             MbYesNo | MbIconQuestion | MbDefButton2 | MbTopMost);
         _isConfirmingClose = false;
-
         if (result != IdYes)
         {
             e.Cancel = true;
             return;
         }
-
-        for (int i = _childWindows.Count - 1; i >= 0; i--)
-        {
-            _childWindows[i].Close();
-        }
+        for (int i = _childWindows.Count - 1; i >= 0; i--) _childWindows[i].Close();
     }
 }
