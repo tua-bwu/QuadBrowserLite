@@ -16,6 +16,7 @@ public partial class MainWindow
     private const int MfMenuBarBreak = 0x00000020;
     private const int MfGrayed = 0x00000001;
     private const int VkControl = 0x11;
+    private const int VkShift = 0x10;
     private const uint AppendPosition = 0xFFFFFFFF;
     private const int SysMenuSettingsId = 0x1000;
     private const int SysMenuReloadBaseId = 0x1010;
@@ -104,10 +105,13 @@ public partial class MainWindow
         if (isReload)
         {
             var slot = PaneSlots.All[reloadIndex];
-            bool forceRecovery = (GetAsyncKeyState(VkControl) & 0x8000) != 0;
+            bool controlPressed = (GetAsyncKeyState(VkControl) & 0x8000) != 0;
+            bool shiftPressed = (GetAsyncKeyState(VkShift) & 0x8000) != 0;
+            bool forceRecovery = controlPressed;
+            bool resetData = controlPressed && shiftPressed;
             Dispatcher.BeginInvoke(new Action(() =>
             {
-                if (forceRecovery) _ = ForceRecoverPaneAsync(slot);
+                if (forceRecovery) _ = ForceRecoverPaneAsync(slot, resetData);
                 else ReloadPane(slot);
             }));
         }
