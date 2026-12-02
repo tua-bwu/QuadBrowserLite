@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
+using System.IO;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -142,8 +143,8 @@ public partial class MainWindow : Window
         }
     }
 
-    // Ctrl+更新で、対象パネルの WebView2 だけを再生成する
-    private async Task ForceRecoverPaneAsync(string slot)
+    // Ctrl+更新で既存データを維持し、Ctrl+Shift+更新で対象パネルのデータを初期化する
+    private async Task ForceRecoverPaneAsync(string slot, bool resetData)
     {
         if (!_recoveringSlots.Add(slot)) return;
         try
@@ -154,6 +155,7 @@ public partial class MainWindow : Window
             if (!ConfirmCloseChildWindowsForPane(slot) || _isClosed) return;
 
             string restoreUrl = GetCurrentPaneUrl(oldView, slot);
+            _userDataDirsBySlot.TryGetValue(slot, out var oldUserDataDir);
             int? browserProcessId = GetBrowserProcessId(oldView);
             // 同じプロセスIDを他パネルが使用している場合は、絶対に終了させない
             var otherPaneProcessIds = _viewsBySlot
@@ -187,6 +189,31 @@ public partial class MainWindow : Window
             catch (Exception ex)
             {
                 stopError = ex.Message;
+            }
+
+            // 初期化モードでは既存フォルダーを再利用しない。
+            // プロセス終了を確認できた場合のみ旧フォルダーの削除を試みる。
+            string? resetWarning = null;
+            if (resetData)
+            {
+                _userDataDirsBySlot.Remove(slot);
+                if (stopError == null && !string.IsNullOrWhiteSpace(oldUserDataDir))
+                {
+                    try
+                    {
+                        if (Directory.Exists(oldUserDataDir))
+                            Directory.Delete(oldUserDataDir, recursive: true);
+                    }
+                    catch (Exception ex)
+                    {
+                        // 新しいフォルダーは別途作成するため、旧フォルダーの削除失敗で再利用はしない
+                        resetWarning = ex.Message;
+                    }
+                }
+            }
+            else if (stopError != null)
+            {
+                // 旧プロセスが残った可能性があるため、次の初期化では新しいフォルダーを使う
                 _userDataDirsBySlot.Remove(slot);
             }
 
@@ -207,10 +234,15 @@ public partial class MainWindow : Window
             _viewsBySlot[slot] = newView;
             await InitPrivateWebViewAsync(newView, restoreUrl, slot);
 
-            if (stopError != null && !_isClosed)
+            if ((stopError != null || resetWarning != null) && !_isClosed)
             {
+                var warnings = new List<string>();
+                if (stopError != null)
+                    warnings.Add($"古いブラウザを終了できませんでした: {stopError}");
+                if (resetWarning != null)
+                    warnings.Add($"古いデータフォルダーを削除できませんでした（新しいフォルダーで起動しています）: {resetWarning}");
                 MessageBox.Show(this,
-                    $"{slot}は作り直しましたが、古いブラウザを終了できませんでした:\n{stopError}",
+                    $"{slot}は作り直しましたが、注意事項があります:\n" + string.Join("\n", warnings),
                     "QuadBrowserLite", MessageBoxButton.OK, MessageBoxImage.Warning);
             }
         }
