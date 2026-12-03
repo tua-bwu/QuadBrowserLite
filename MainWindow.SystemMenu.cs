@@ -109,6 +109,7 @@ public partial class MainWindow
             bool shiftPressed = (GetAsyncKeyState(VkShift) & 0x8000) != 0;
             bool forceRecovery = controlPressed;
             bool resetData = controlPressed && shiftPressed;
+            SetTitleStatus($"修飾キー確認: Shift={(shiftPressed ? "ON" : "OFF")}, Ctrl={(controlPressed ? "ON" : "OFF")}");
             Dispatcher.BeginInvoke(new Action(() =>
             {
                 if (forceRecovery) _ = ForceRecoverPaneAsync(slot, resetData);
