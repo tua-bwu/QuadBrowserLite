@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Threading;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.Wpf;
 
@@ -23,10 +24,14 @@ public partial class MainWindow : Window
     private List<AiPreset> _presets = new();
     private List<PaneConfig> _currentConfigs = new();
     private bool _isClosed;
+    private string _titleStatus = "起動中";
+    private readonly DispatcherTimer _titleClock = new() { Interval = TimeSpan.FromSeconds(1) };
+    private readonly DispatcherTimer _titleStatusReset = new() { Interval = TimeSpan.FromSeconds(6) };
 
     public MainWindow()
     {
         InitializeComponent();
+        ConfigureTitleBar();
         PrivateDataCleaner.DeleteLeftovers();
         LeftCol.MinWidth = RightCol.MinWidth = MinPaneSize;
         TopRow.MinHeight = BottomRow.MinHeight = MinPaneSize;
@@ -41,6 +46,34 @@ public partial class MainWindow : Window
         Loaded += OnLoaded;
         Closing += OnClosing;
         Closed += OnClosed;
+    }
+
+    private void ConfigureTitleBar()
+    {
+        _titleClock.Tick += (_, _) => UpdateTitleBar();
+        _titleClock.Start();
+        _titleStatusReset.Tick += (_, _) =>
+        {
+            _titleStatusReset.Stop();
+            _titleStatus = "通常動作";
+            UpdateTitleBar();
+        };
+        UpdateTitleBar();
+    }
+
+    private void SetTitleStatus(string phrase)
+    {
+        _titleStatus = phrase;
+        _titleStatusReset.Stop();
+        _titleStatusReset.Start();
+        UpdateTitleBar();
+    }
+
+    private void UpdateTitleBar()
+    {
+        var jst = TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow,
+            TimeZoneInfo.FindSystemTimeZoneById("Tokyo Standard Time"));
+        Title = $"QuadBrowserLite | {jst:yyyy/MM/dd HH:mm:ss} JST | {_titleStatus}";
     }
 
     private void OnCrossPointDragDelta(object sender, DragDeltaEventArgs e)
@@ -78,6 +111,7 @@ public partial class MainWindow : Window
         if (_isClosed) return;
         _isInitializing = false;
         UpdateSystemMenuState();
+        SetTitleStatus("起動完了");
         if (errors.Count > 0)
         {
             MessageBox.Show(this, "画面を準備できませんでした:\n" + string.Join("\n", errors),
