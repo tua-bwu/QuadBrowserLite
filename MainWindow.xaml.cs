@@ -188,7 +188,8 @@ public partial class MainWindow : Window
 
             if (!ConfirmCloseChildWindowsForPane(slot) || _isClosed) return;
 
-            string restoreUrl = GetCurrentPaneUrl(oldView, slot);
+            // 初期化モードは起動直後と同じく設定URLから始める(閲覧中のページは引き継がない)
+            string restoreUrl = resetData ? GetConfiguredPaneUrl(slot) : GetCurrentPaneUrl(oldView, slot);
             _userDataDirsBySlot.TryGetValue(slot, out var oldUserDataDir);
             int? browserProcessId = GetBrowserProcessId(oldView);
             // 同じプロセスIDを他パネルが使用している場合は、絶対に終了させない
@@ -303,8 +304,11 @@ public partial class MainWindow : Window
             if (view.Source != null) return view.Source.AbsoluteUri;
         }
         catch { /* 下の設定URLへフォールバック */ }
-        return _currentConfigs.Find(config => config.SlotLabel == slot)?.Url ?? "about:blank";
+        return GetConfiguredPaneUrl(slot);
     }
+
+    private string GetConfiguredPaneUrl(string slot) =>
+        _currentConfigs.Find(config => config.SlotLabel == slot)?.Url ?? "about:blank";
 
     private static int? GetBrowserProcessId(WebView2 view)
     {
