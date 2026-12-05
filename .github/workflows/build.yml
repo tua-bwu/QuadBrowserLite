@@ -33,7 +33,10 @@ jobs:
         run: dotnet restore QuadBrowserLite.csproj
 
       - name: Build & Publish (Release)
-        run: dotnet publish QuadBrowserLite.csproj -c Release -r win-x64 --self-contained false -o ./publish
+        shell: pwsh
+        run: |
+          $sourceTime = git log -1 --format=%cI
+          dotnet publish QuadBrowserLite.csproj -c Release -r win-x64 --self-contained false -o ./publish "-p:SourceBranch=$env:GITHUB_REF_NAME" "-p:SourceTime=$sourceTime"
 
       - name: Remove unnecessary publish files
         shell: pwsh

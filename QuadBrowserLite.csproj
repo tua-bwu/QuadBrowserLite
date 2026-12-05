@@ -7,7 +7,14 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>QuadBrowserLite</AssemblyName>
+    <ApplicationIcon>QuadBrowserLite.ico</ApplicationIcon>
   </PropertyGroup>
+
+  <!-- ビルド元のブランチと最終コミット日時(GitHub Actions が指定する) -->
+  <ItemGroup>
+    <AssemblyMetadata Include="SourceBranch" Value="$(SourceBranch)" />
+    <AssemblyMetadata Include="SourceTime" Value="$(SourceTime)" />
+  </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.2903.40" />

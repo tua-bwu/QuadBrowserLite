@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
+using System.Reflection;
 using System.Linq;
 using System.IO;
 using System.Threading.Tasks;
@@ -25,7 +27,9 @@ public partial class MainWindow : Window
     private List<PaneConfig> _currentConfigs = new();
     private bool _isClosed;
     private string _titleStatus = "起動中";
-    private readonly DispatcherTimer _titleClock = new() { Interval = TimeSpan.FromSeconds(1) };
+    // TEST ブランチのビルドだけ、タイトルに更新日時と状態を表示する(値はビルド時に埋め込む)
+    private static readonly bool IsTestBuild = GetBuildMetadata("SourceBranch") == "TEST";
+    private static readonly string SourceTimeText = FormatSourceTime(GetBuildMetadata("SourceTime"));
     private readonly DispatcherTimer _titleStatusReset = new() { Interval = TimeSpan.FromSeconds(6) };
 
     public MainWindow()
@@ -50,8 +54,6 @@ public partial class MainWindow : Window
 
     private void ConfigureTitleBar()
     {
-        _titleClock.Tick += (_, _) => UpdateTitleBar();
-        _titleClock.Start();
         _titleStatusReset.Tick += (_, _) =>
         {
             _titleStatusReset.Stop();
@@ -71,10 +73,18 @@ public partial class MainWindow : Window
 
     private void UpdateTitleBar()
     {
-        var jst = TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow,
-            TimeZoneInfo.FindSystemTimeZoneById("Tokyo Standard Time"));
-        Title = $"QuadBrowserLite | {jst:yyyy/MM/dd HH:mm:ss} JST | {_titleStatus}";
+        if (!IsTestBuild) return;
+        Title = $"QuadBrowserLite | 更新 {SourceTimeText} | {_titleStatus}";
     }
+
+    private static string? GetBuildMetadata(string key) =>
+        typeof(MainWindow).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
+            .FirstOrDefault(attribute => attribute.Key == key)?.Value;
+
+    private static string FormatSourceTime(string? value) =>
+        DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.None, out var time)
+            ? time.ToOffset(TimeSpan.FromHours(9)).ToString("yyyy/MM/dd HH:mm:ss 'JST'", CultureInfo.InvariantCulture)
+            : "日時不明";
 
     private void OnCrossPointDragDelta(object sender, DragDeltaEventArgs e)
     {
